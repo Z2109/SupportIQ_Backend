@@ -11,6 +11,10 @@ import organizationRoutes from "./routes/organizationRoutes.js";
 import roleRoutes from "./routes/roleRoutes.js";
 import roleAssignmentRoutes from "./routes/roleAssignmentRoutes.js";
 import permissionRoutes from "./routes/permissionRoutes.js";
+import ticketRoutes from "./routes/ticketRoutes.js";
+import messageRoutes from "./routes/messageRoutes.js";
+import customerRoutes from "./routes/customerRoutes.js";
+import aiRoutes from "./routes/aiRoutes.js";
 
 const app = express();
 
@@ -57,5 +61,17 @@ app.use("/api/organizations", organizationRoutes);
 app.use("/api", roleRoutes);
 app.use("/api", roleAssignmentRoutes);
 app.use("/api", permissionRoutes);
+
+// Ticket routes
+app.use("/api/tickets", ticketRoutes);
+
+// Message Route
+app.use("/api", messageRoutes);
+
+// customer routes:
+app.use("/api/customers", customerRoutes);
+
+// Ai router
+app.use("/api/ai", aiRoutes);
 
 export default app;

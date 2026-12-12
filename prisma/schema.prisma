@@ -1,73 +1,108 @@
 generator client {
-  provider               = "prisma-client"
-  output                 = "../generated/prisma"
-  importFileExtension    = "ts"
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  importFileExtension = "ts"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MessageType {
+  PUBLIC_REPLY
+  INTERNAL_NOTE
+}
+
+enum AISentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
 
 model User {
-  id            String   @id @default(uuid()) @db.Uuid
-  name          String
-  email         String   @unique
-  password      String?
-  isVerified    Boolean  @default(false)
-  isActive      Boolean  @default(true)
+  id         String  @id @default(uuid()) @db.Uuid
+  name       String
+  email      String  @unique
+  password   String?
+  isVerified Boolean @default(false)
+  isActive   Boolean @default(true)
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  organizations OrganizationMember[]
-  sessions RefreshSession[]
-  passwordResets PasswordReset[]
+  createdTickets  Ticket[]              @relation("TicketCreator")
+  assignedTickets Ticket[]              @relation("TicketAssignee")
+  sentMessages    TicketMessage[]       @relation("UserMessages")
+  aiApplications  TicketAIApplication[] @relation("AIApplicationActor")
+
+  organizations      OrganizationMember[]
+  sessions           RefreshSession[]
+  passwordResets     PasswordReset[]
   emailVerifications EmailVerification[]
+
+  customers Customer[]
+  tickets   Ticket[]
+  googleId  String?    @unique
 
   @@index([email])
   @@map("users")
-  googleId String? @unique
 }
 
 model Organization {
-  id          String   @id @default(uuid()) @db.Uuid
+  id          String  @id @default(uuid()) @db.Uuid
   name        String
-  slug        String   @unique
+  slug        String  @unique
   description String?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  members     OrganizationMember[]
+  aiApplications TicketAIApplication[]
+
+  members   OrganizationMember[]
+  customers Customer[]
+  tickets   Ticket[]
 
   @@map("organizations")
 }
 
 model OrganizationMember {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @db.Uuid
-  organizationId String   @db.Uuid
-  status         String   @default("ACTIVE")
-  role           String   @default("MEMBER")
+  id             String @id @default(uuid()) @db.Uuid
+  userId         String @db.Uuid
+  organizationId String @db.Uuid
+  status         String @default("ACTIVE")
+  role           String @default("MEMBER")
 
-  createdAt      DateTime @default(now())
+  createdAt DateTime @default(now())
 
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([userId, organizationId])
   @@index([organizationId])
   @@map("organization_members")
-  
 }
 
-
 model Permission {
-  id          String           @id @default(uuid()) @db.Uuid
-  name        String           @unique
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
   description String?
-  createdAt   DateTime         @default(now())
+  createdAt   DateTime @default(now())
 
   rolePermissions RolePermission[]
 
@@ -75,13 +110,13 @@ model Permission {
 }
 
 model Role {
-  id             String           @id @default(uuid()) @db.Uuid
+  id             String   @id @default(uuid()) @db.Uuid
   name           String
   description    String?
-  organizationId String           @db.Uuid
-  isSystem       Boolean          @default(false)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  organizationId String   @db.Uuid
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   rolePermissions RolePermission[]
   assignments     RoleAssignment[]
@@ -92,12 +127,12 @@ model Role {
 }
 
 model RolePermission {
-  id           String     @id @default(uuid()) @db.Uuid
-  roleId       String     @db.Uuid
-  permissionId String     @db.Uuid
+  id           String @id @default(uuid()) @db.Uuid
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
 
-  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, permissionId])
   @@map("role_permissions")
@@ -118,8 +153,6 @@ model RoleAssignment {
   @@map("role_assignments")
 }
 
-
-
 model RefreshSession {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid
@@ -128,13 +161,12 @@ model RefreshSession {
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
   @@map("refresh_sessions")
 }
-
 
 model PasswordReset {
   id        String    @id @default(uuid()) @db.Uuid
@@ -144,13 +176,12 @@ model PasswordReset {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
   @@map("password_resets")
 }
-
 
 model EmailVerification {
   id        String    @id @default(uuid()) @db.Uuid
@@ -160,12 +191,163 @@ model EmailVerification {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
   @@map("email_verifications")
 }
 
+model Customer {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
 
+  name     String
+  email    String
+  phone    String?
+  company  String?
+  isActive Boolean @default(true)
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tickets      Ticket[]
+  user         User?        @relation(fields: [userId], references: [id])
+  userId       String?      @db.Uuid
+
+  sentMessages TicketMessage[] @relation("CustomerMessages")
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([email])
+  @@map("customers")
+}
+
+model Ticket {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  customerId     String @db.Uuid
+
+  createdById  String  @db.Uuid
+  assignedToId String? @db.Uuid
+
+  subject     String
+  description String
+  status      TicketStatus   @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  category    String?
+  tags        String[]       @default([])
+
+  messages       TicketMessage[]
+  aiAnalyses     TicketAIAnalysis[]
+  aiApplications TicketAIApplication[]
+
+  resolvedAt DateTime?
+  closedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  createdBy  User    @relation("TicketCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignedTo User?   @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  user       User?   @relation(fields: [userId], references: [id])
+  userId     String? @db.Uuid
+
+  @@index([organizationId])
+  @@index([customerId])
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([organizationId, status])
+  @@index([organizationId, priority])
+  @@index([organizationId, createdAt])
+  @@map("tickets")
+}
+
+model TicketMessage {
+  id             String @id @default(uuid()) @db.Uuid
+  ticketId       String @db.Uuid
+  organizationId String @db.Uuid
+
+  senderUserId     String? @db.Uuid
+  senderCustomerId String? @db.Uuid
+
+  aiAnalysisId String? @db.Uuid
+
+ aiAnalysis TicketAIAnalysis? @relation(fields: [aiAnalysisId], references: [id], onDelete: SetNull)
+
+  content String
+  type    MessageType @default(PUBLIC_REPLY)
+
+  editedAt  DateTime?
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ticket         Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderUser     User?     @relation("UserMessages", fields: [senderUserId], references: [id], onDelete: SetNull)
+  senderCustomer Customer? @relation("CustomerMessages", fields: [senderCustomerId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([senderUserId])
+  @@index([senderCustomerId])
+  @@map("ticket_messages")
+}
+
+model TicketAIAnalysis {
+  id       String @id @default(uuid()) @db.Uuid
+  ticketId String @db.Uuid
+
+  suggestedCategory String
+  suggestedPriority TicketPriority
+  sentiment         AISentiment
+  intent            String
+  summary           String
+  suggestedReply    String
+  confidence        Float
+
+  model      String
+  analyzedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  applications TicketAIApplication[]
+  replyMessages TicketMessage[]
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, analyzedAt])
+  @@map("ticket_ai_analyses")
+}
+
+model TicketAIApplication {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ticketId       String @db.Uuid
+  analysisId     String @db.Uuid
+  appliedById    String @db.Uuid
+
+  previousPriority TicketPriority?
+  newPriority      TicketPriority?
+
+  previousCategory String?
+  newCategory      String?
+
+  appliedFields String[]
+
+  createdAt DateTime @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticket       Ticket           @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  analysis     TicketAIAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  appliedBy    User             @relation("AIApplicationActor", fields: [appliedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([ticketId, createdAt])
+  @@index([appliedById])
+  @@map("ticket_ai_applications")
+}
