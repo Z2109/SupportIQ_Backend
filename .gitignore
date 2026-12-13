@@ -6,3 +6,5 @@ node_modules/
 generated/
 dist/
 coverage/
+# Private uploaded documents
+uploads/

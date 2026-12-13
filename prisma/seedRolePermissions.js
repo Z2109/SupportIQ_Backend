@@ -1,6 +1,7 @@
 
 import prisma from "../config/prisma.js";
 
+
 const rolePermissions = {
     OWNER: ["*"],
 
@@ -19,6 +20,11 @@ const rolePermissions = {
         "message:read",
         "message:delete",
         "analytics:read",
+
+        // Knowledge Base
+        "knowledge-base:create",
+        "knowledge-base:read",
+        "knowledge-base:delete",
     ],
 
     AGENT: [
@@ -29,6 +35,9 @@ const rolePermissions = {
         "ticket:assign",
         "message:create",
         "message:read",
+
+        // Knowledge Base
+        "knowledge-base:read",
     ],
 
     MEMBER: [
@@ -39,6 +48,7 @@ const rolePermissions = {
         "message:read",
     ],
 };
+
 
 const seedRolePermissions = async () => {
     try {

@@ -109,6 +109,20 @@ const permissions = [
   name: "ai:analyze",
   description: "Analyze support tickets using AI",
 },
+
+  // Knowledge Base permissions
+  {
+    name: "knowledge-base:create",
+    description: "Upload documents to the organization knowledge base",
+  },
+  {
+    name: "knowledge-base:read",
+    description: "View organization knowledge base documents",
+  },
+  {
+    name: "knowledge-base:delete",
+    description: "Delete organization knowledge base documents",
+  },
 ];
 
 export default permissions;

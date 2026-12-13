@@ -15,6 +15,7 @@ import ticketRoutes from "./routes/ticketRoutes.js";
 import messageRoutes from "./routes/messageRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
+import knowledgeBaseRoutes from "./routes/knowledgeBaseRoutes.js";
 
 const app = express();
 
@@ -73,5 +74,9 @@ app.use("/api/customers", customerRoutes);
 
 // Ai router
 app.use("/api/ai", aiRoutes);
+
+// Knowledge-base
+app.use("/api/knowledge-base", knowledgeBaseRoutes);
+console.log("Knowledge Base routes registered successfully");
 
 export default app;

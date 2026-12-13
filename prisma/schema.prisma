@@ -34,6 +34,13 @@ enum AISentiment {
   NEGATIVE
 }
 
+enum KnowledgeDocumentStatus {
+  UPLOADED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 model User {
   id         String  @id @default(uuid()) @db.Uuid
   name       String
@@ -72,7 +79,8 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  aiApplications TicketAIApplication[]
+  aiApplications         TicketAIApplication[]
+  knowledgeBaseDocuments KnowledgeBaseDocument[]
 
   members   OrganizationMember[]
   customers Customer[]
@@ -277,7 +285,7 @@ model TicketMessage {
 
   aiAnalysisId String? @db.Uuid
 
- aiAnalysis TicketAIAnalysis? @relation(fields: [aiAnalysisId], references: [id], onDelete: SetNull)
+  aiAnalysis TicketAIAnalysis? @relation(fields: [aiAnalysisId], references: [id], onDelete: SetNull)
 
   content String
   type    MessageType @default(PUBLIC_REPLY)
@@ -315,7 +323,7 @@ model TicketAIAnalysis {
   analyzedAt DateTime @default(now())
   createdAt  DateTime @default(now())
 
-  applications TicketAIApplication[]
+  applications  TicketAIApplication[]
   replyMessages TicketMessage[]
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
@@ -350,4 +358,53 @@ model TicketAIApplication {
   @@index([ticketId, createdAt])
   @@index([appliedById])
   @@map("ticket_ai_applications")
+}
+
+model KnowledgeBaseDocument {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+
+  name             String
+  originalFilename String
+  storageKey       String
+  mimeType         String
+  fileType         String
+  fileSizeBytes    Int
+  checksum         String?
+
+  status          KnowledgeDocumentStatus @default(UPLOADED)
+  processingError String?
+  processedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  chunks       DocumentChunk[]
+
+  // Required for the composite foreign key in DocumentChunk.
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([createdAt])
+  @@map("knowledge_base_documents")
+}
+
+model DocumentChunk {
+  id             String @id @default(uuid()) @db.Uuid
+  documentId     String @db.Uuid
+  organizationId String @db.Uuid
+
+  content    String
+  chunkIndex Int
+  embedding  Unsupported("vector(384)")
+  metadata   Json?
+  createdAt  DateTime                   @default(now())
+
+  document KnowledgeBaseDocument @relation(fields: [documentId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([organizationId])
+  @@index([documentId])
+  @@map("document_chunks")
 }
