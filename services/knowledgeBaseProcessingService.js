@@ -1,4 +1,3 @@
-
 import { randomUUID } from "node:crypto";
 
 import prisma from "../config/prisma.js";
@@ -11,6 +10,7 @@ const EMBEDDING_BATCH_SIZE = 32;
 
 const processDocument = async ({ documentId, organizationId }) => {
   let processingStarted = false;
+  const processingStartedAt = new Date();
 
   try {
     // 1. Atomically claim an uploaded or failed document.
@@ -25,6 +25,7 @@ const processDocument = async ({ documentId, organizationId }) => {
       data: {
         status: "PROCESSING",
         processingError: null,
+        processingStartedAt,
       },
     });
 
@@ -72,10 +73,8 @@ const processDocument = async ({ documentId, organizationId }) => {
         fileType: document.fileType,
       });
 
-    // 4. Divide text into chunks.
-    const chunks = textChunkingService.splitIntoChunks(
-      extractedText
-    );
+    // 4. Generate text chunks.
+    const chunks = textChunkingService.splitIntoChunks(extractedText);
 
     if (chunks.length === 0) {
       throw new Error("No text chunks were generated.");
@@ -83,7 +82,7 @@ const processDocument = async ({ documentId, organizationId }) => {
 
     console.log(`Generated ${chunks.length} chunks.`);
 
-    // 5. Generate embeddings in small batches.
+    // 5. Generate embeddings in batches.
     const chunksWithEmbeddings = [];
 
     for (
@@ -91,15 +90,11 @@ const processDocument = async ({ documentId, organizationId }) => {
       start < chunks.length;
       start += EMBEDDING_BATCH_SIZE
     ) {
-      const batch = chunks.slice(
-        start,
-        start + EMBEDDING_BATCH_SIZE
-      );
+      const batch = chunks.slice(start, start + EMBEDDING_BATCH_SIZE);
 
-      const embeddings =
-        await embeddingService.generateEmbeddings(
-          batch.map((chunk) => chunk.content)
-        );
+      const embeddings = await embeddingService.generateEmbeddings(
+        batch.map((chunk) => chunk.content)
+      );
 
       if (
         !Array.isArray(embeddings) ||
@@ -128,56 +123,74 @@ const processDocument = async ({ documentId, organizationId }) => {
       }
 
       console.log(
-        `Embedded ${Math.min(start + batch.length, chunks.length)} / ${chunks.length} chunks`
+        `Embedded ${Math.min(
+          start + batch.length,
+          chunks.length
+        )} / ${chunks.length} chunks`
       );
     }
 
-    // 6. Replace previous chunks and insert new vectors.
-    await prisma.$transaction(async (tx) => {
-      await tx.documentChunk.deleteMany({
-        where: {
-          documentId,
-          organizationId,
-        },
-      });
+    // 6. Replace old chunks and complete processing atomically.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.documentChunk.deleteMany({
+          where: {
+            documentId,
+            organizationId,
+          },
+        });
 
-      for (const chunk of chunksWithEmbeddings) {
-        const chunkId = randomUUID();
+        for (const chunk of chunksWithEmbeddings) {
+          const chunkId = randomUUID();
+          const vector = `[${chunk.embedding.join(",")}]`;
 
-        const vector = `[${chunk.embedding.join(",")}]`;
+          await tx.$executeRaw`
+            INSERT INTO document_chunks (
+              id,
+              "documentId",
+              "organizationId",
+              content,
+              "chunkIndex",
+              embedding
+            )
+            VALUES (
+              ${chunkId}::uuid,
+              ${documentId}::uuid,
+              ${organizationId}::uuid,
+              ${chunk.content},
+              ${chunk.chunkIndex},
+              ${vector}::vector
+            )
+          `;
+        }
 
-        await tx.$executeRaw`
-          INSERT INTO document_chunks (
-            id,
-            "documentId",
-            "organizationId",
-            content,
-            "chunkIndex",
-            embedding
-          )
-          VALUES (
-            ${chunkId}::uuid,
-            ${documentId}::uuid,
-            ${organizationId}::uuid,
-            ${chunk.content},
-            ${chunk.chunkIndex},
-            ${vector}::vector
-          )
-        `;
+        // 7. Complete only if this worker still owns processing.
+        const completed = await tx.knowledgeBaseDocument.updateMany({
+          where: {
+            id: documentId,
+            organizationId,
+            status: "PROCESSING",
+            processingStartedAt,
+          },
+          data: {
+            status: "COMPLETED",
+            processedAt: new Date(),
+            processingError: null,
+            processingStartedAt: null,
+          },
+        });
+
+        if (completed.count !== 1) {
+          throw new Error(
+            "Processing ownership was lost. Document completion was cancelled."
+          );
+        }
+      },
+      {
+        maxWait: 10000,
+        timeout: 60000,
       }
-
-      // 7. Mark document as completed.
-      await tx.knowledgeBaseDocument.update({
-        where: {
-          id: documentId,
-        },
-        data: {
-          status: "COMPLETED",
-          processedAt: new Date(),
-          processingError: null,
-        },
-      });
-    });
+    );
 
     console.log("Knowledge Base document processed successfully.");
 
@@ -190,23 +203,28 @@ const processDocument = async ({ documentId, organizationId }) => {
   } catch (error) {
     console.error("Knowledge Base processing failed:", error);
 
+    // 8. Mark as failed only if this worker still owns processing.
     if (processingStarted) {
-      await prisma.knowledgeBaseDocument.updateMany({
-        where: {
-          id: documentId,
-          organizationId,
-          status: "PROCESSING",
-        },
-        data: {
-          status: "FAILED",
-          processingError: error.message.slice(0, 2000),
-        },
-      }).catch((updateError) => {
-        console.error(
-          "Failed to update document status:",
-          updateError.message
-        );
-      });
+      await prisma.knowledgeBaseDocument
+        .updateMany({
+          where: {
+            id: documentId,
+            organizationId,
+            status: "PROCESSING",
+            processingStartedAt,
+          },
+          data: {
+            status: "FAILED",
+            processingError: error.message.slice(0, 2000),
+            processingStartedAt: null,
+          },
+        })
+        .catch((updateError) => {
+          console.error(
+            "Failed to update document status:",
+            updateError.message
+          );
+        });
     }
 
     throw error;

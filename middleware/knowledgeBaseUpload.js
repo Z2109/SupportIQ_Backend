@@ -1,8 +1,7 @@
-
 import multer from "multer";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID, createHash } from "node:crypto";
+import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { fileTypeFromBuffer } from "file-type";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -23,12 +22,18 @@ const ALLOWED_FILES = {
   },
 };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// 1. Configure Multer.
 const upload = multer({
   storage: multer.memoryStorage(),
+
   limits: {
     fileSize: MAX_FILE_SIZE,
     files: 1,
   },
+
   fileFilter: (req, file, callback) => {
     const extension = path.extname(file.originalname).toLowerCase();
     const allowedFile = ALLOWED_FILES[extension];
@@ -43,7 +48,10 @@ const upload = multer({
   },
 });
 
+// 2. Validate and store uploaded document.
 const validateAndStoreDocument = async (req, res, next) => {
+  let absolutePath = null;
+
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -54,10 +62,7 @@ const validateAndStoreDocument = async (req, res, next) => {
 
     const { organizationId } = req.params;
 
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-    if (!uuidRegex.test(organizationId || "")) {
+    if (!UUID_REGEX.test(organizationId || "")) {
       return res.status(400).json({
         success: false,
         message: "A valid organization ID is required.",
@@ -68,7 +73,19 @@ const validateAndStoreDocument = async (req, res, next) => {
     const allowedFile = ALLOWED_FILES[extension];
     const buffer = req.file.buffer;
 
-    // Verify actual PDF signature.
+    if (!allowedFile || !Buffer.isBuffer(buffer)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid document upload.",
+      });
+    }
+
+    // 3. Generate SHA-256 checksum.
+    const checksum = createHash("sha256")
+      .update(buffer)
+      .digest("hex");
+
+    // 4. Validate PDF signature.
     if (extension === ".pdf") {
       const detectedType = await fileTypeFromBuffer(buffer);
 
@@ -80,8 +97,7 @@ const validateAndStoreDocument = async (req, res, next) => {
       }
     }
 
-    // DOCX files are ZIP-based Office documents.
-    // Their internal structure will also be checked during extraction.
+    // 5. Validate DOCX ZIP signature.
     if (extension === ".docx") {
       const isZip =
         buffer.length >= 4 &&
@@ -98,7 +114,7 @@ const validateAndStoreDocument = async (req, res, next) => {
       }
     }
 
-    // Verify TXT content is valid UTF-8 without binary null bytes.
+    // 6. Validate TXT UTF-8 content.
     if (extension === ".txt") {
       try {
         const text = new TextDecoder("utf-8", {
@@ -116,6 +132,7 @@ const validateAndStoreDocument = async (req, res, next) => {
       }
     }
 
+    // 7. Generate a unique storage filename.
     const filename = `${randomUUID()}${extension}`;
 
     const uploadDirectory = path.resolve(
@@ -129,14 +146,14 @@ const validateAndStoreDocument = async (req, res, next) => {
       recursive: true,
     });
 
-    const absolutePath = path.join(uploadDirectory, filename);
+    absolutePath = path.join(uploadDirectory, filename);
 
     await writeFile(absolutePath, buffer, {
       flag: "wx",
       mode: 0o600,
     });
 
-    // Pass verified file metadata to the controller.
+    // 8. Attach verified metadata to request.
     req.uploadedDocument = {
       originalFilename: path.basename(req.file.originalname),
       storageKey: `${organizationId}/${filename}`,
@@ -144,19 +161,58 @@ const validateAndStoreDocument = async (req, res, next) => {
       mimeType: allowedFile.mimeType,
       fileType: allowedFile.fileType,
       fileSizeBytes: buffer.length,
+      checksum,
     };
 
-    // Do not retain the in-memory buffer unnecessarily.
+    // 9. Release unnecessary memory.
     req.file.buffer = null;
 
     next();
   } catch (error) {
+    // Remove stored file if an error occurs after writing it.
+    if (absolutePath) {
+      await unlink(absolutePath).catch((cleanupError) => {
+        if (cleanupError.code !== "ENOENT") {
+          console.error(
+            "Failed to clean uploaded file:",
+            cleanupError.message
+          );
+        }
+      });
+    }
+
     next(error);
   }
 };
 
+// 10. Handle Multer errors.
+const handleUpload = (req, res, next) => {
+  upload.single("document")(req, res, (error) => {
+    if (!error) {
+      return next();
+    }
+
+    if (error instanceof multer.MulterError) {
+      const messages = {
+        LIMIT_FILE_SIZE: "File size cannot exceed 10 MB.",
+        LIMIT_FILE_COUNT: "Only one document can be uploaded at a time.",
+        LIMIT_UNEXPECTED_FILE: "Unexpected upload field. Use 'document'.",
+      };
+
+      return res.status(400).json({
+        success: false,
+        message: messages[error.code] || "Document upload failed.",
+      });
+    }
+
+    return res.status(400).json({
+      success: false,
+      message: error.message || "Invalid document upload.",
+    });
+  });
+};
+
 export const knowledgeBaseUpload = [
-  upload.single("document"),
+  handleUpload,
   validateAndStoreDocument,
 ];
-

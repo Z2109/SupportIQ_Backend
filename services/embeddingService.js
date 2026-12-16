@@ -1,6 +1,8 @@
 
 import { pipeline } from "@huggingface/transformers";
 
+import prisma from "../config/prisma.js";
+
 const MODEL = "onnx-community/all-MiniLM-L6-v2-ONNX";
 
 let extractorPromise = null;
@@ -50,5 +52,7 @@ const generateEmbeddings = async (texts) => {
     throw new Error("Failed to generate local embeddings");
   }
 };
+
+
 
 export default { generateEmbeddings };

@@ -5,14 +5,17 @@ import authMiddleware from "../middleware/authMiddleware.js";
 import authorizePermission from "../middleware/authorizePermission.js";
 import { knowledgeBaseUpload } from "../middleware/knowledgeBaseUpload.js";
 
+import knowledgeBaseSearchController from "../controllers/knowledgeBaseSearchController.js";
+
 import {
   uploadDocument,
   processKnowledgeBaseDocument,
+  getKnowledgeBaseDocuments,
+  getKnowledgeBaseDocument,
+  deleteKnowledgeBaseDocument,
 } from "../controllers/knowledgeBaseController.js";
 
 const router = express.Router();
-
-console.log("Knowledge Base router loaded");
 
 // Protect all Knowledge Base routes.
 router.use(authMiddleware);
@@ -25,21 +28,46 @@ router.post(
   uploadDocument
 );
 
-// Process an uploaded document.
+// Process a document.
 router.post(
   "/organizations/:organizationId/documents/:documentId/process",
   authorizePermission("knowledge-base:create"),
   processKnowledgeBaseDocument
 );
 
-console.log(
-  "Registered Knowledge Base endpoints:",
-  router.stack
-    .filter((layer) => layer.route)
-    .map((layer) => ({
-      path: layer.route.path,
-      methods: Object.keys(layer.route.methods),
-    }))
+// List organization documents.
+router.get(
+  "/organizations/:organizationId/documents",
+  authorizePermission("knowledge-base:read"),
+  getKnowledgeBaseDocuments
+);
+
+// Get document details.
+router.get(
+  "/organizations/:organizationId/documents/:documentId",
+  authorizePermission("knowledge-base:read"),
+  getKnowledgeBaseDocument
+);
+
+// Delete a document.
+router.delete(
+  "/organizations/:organizationId/documents/:documentId",
+  authorizePermission("knowledge-base:delete"),
+  deleteKnowledgeBaseDocument
+);
+
+// Semantic search.
+router.post(
+  "/organizations/:organizationId/search",
+  authorizePermission("knowledge-base:read"),
+  knowledgeBaseSearchController.searchKnowledgeBase
+);
+
+// RAG answer generation.
+router.post(
+  "/organizations/:organizationId/ask",
+  authorizePermission("knowledge-base:read"),
+  knowledgeBaseSearchController.askKnowledgeBase
 );
 
 export default router;

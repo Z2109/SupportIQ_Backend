@@ -372,9 +372,10 @@ model KnowledgeBaseDocument {
   fileSizeBytes    Int
   checksum         String?
 
-  status          KnowledgeDocumentStatus @default(UPLOADED)
-  processingError String?
-  processedAt     DateTime?
+  status              KnowledgeDocumentStatus @default(UPLOADED)
+  processingError     String?
+  processingStartedAt DateTime?
+  processedAt         DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -384,6 +385,7 @@ model KnowledgeBaseDocument {
 
   // Required for the composite foreign key in DocumentChunk.
   @@unique([id, organizationId])
+  @@unique([organizationId, checksum])
   @@index([organizationId])
   @@index([organizationId, status])
   @@index([createdAt])
